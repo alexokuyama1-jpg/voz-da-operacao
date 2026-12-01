@@ -1284,3 +1284,18 @@ html[data-vidro="on"] .btn-vidro .ponto { background: #1d5bd0; }
   font-size: .74rem; color: var(--text3); line-height: 1.5;
   margin-top: 3px; font-style: italic;
 }
+
+/* Quórum da eleição */
+.quorum-nota {
+  margin-top: .7rem; padding: 9px 13px; border-radius: 9px;
+  background: #fef3c7; color: #92400e;
+  font-size: .78rem; font-weight: 600; line-height: 1.55;
+  /* Bloco, nao flex: aqui tem frase com <strong> no meio, e flex
+     transformaria cada pedaco em coluna propria. */
+  display: block;
+}
+.quorum-nota svg { vertical-align: -2px; margin-right: 5px; }
+.quorum-nota strong { font-weight: 800; }
+.quorum-nota.ok { background: #e6f6ec; color: #0b7a30; }
+.cd-num.baixo { color: #b45309; }
+.cd-num.ok { color: #0b7a30; }

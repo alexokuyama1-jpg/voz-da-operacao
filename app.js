@@ -262,9 +262,11 @@ function toast(msg, type = 'green') {
 function openModal(id) { $(id).classList.remove('hidden'); }
 function closeModal(id) { $(id).classList.add('hidden'); }
 
-function confirmAction(title, msg, onOk) {
+/* msg entra como texto por padrão. Só quem passa ehHtml=true manda
+   marcação, e esses textos são montados aqui, nunca pelo usuário. */
+function confirmAction(title, msg, onOk, ehHtml) {
   $('cfm-title').innerHTML = esc(title) + ` <button class="modal-close" onclick="closeModal('modal-confirm')">${ico('fechar', 15)}</button>`;
-  $('cfm-msg').textContent = msg;
+  if (ehHtml) $('cfm-msg').innerHTML = msg; else $('cfm-msg').textContent = msg;
   const btn = $('cfm-ok');
   btn.onclick = () => { closeModal('modal-confirm'); onOk(); };
   openModal('modal-confirm');
@@ -432,6 +434,7 @@ function campoMatricula(cfg) {
     hint.textContent = 'Identificado'; hint.className = 'field-hint ok';
     inp.className = 'form-input ok';
     $(botao).disabled = false;
+    if (cfg.depois) cfg.depois(emp);
   };
 
   // já em cache responde na hora; o resto espera a digitação parar
@@ -986,6 +989,8 @@ function startVotoFlow() {
   S.vElection = el; S.vEmp = null; S.vCand = null;
   $('voto-header-sub').textContent = `${el.title} · ${S.cd}`;
   $('vt-matricula').value = ''; $('vt-emp-card').classList.add('hidden');
+  $('vt-admissao').value = ''; $('vt-admissao').className = 'form-input';
+  $('vt-adm-group').classList.add('hidden');
   $('vt1-next').disabled = true;
   $('vt-mat-hint').textContent = 'Digite sua matrícula'; $('vt-mat-hint').className = 'field-hint';
   $('vt-matricula').className = 'form-input';
@@ -993,11 +998,28 @@ function startVotoFlow() {
 }
 
 function checkVoteMat() {
+  $('vt-adm-group').classList.add('hidden');
   campoMatricula({
     campo: 'vt-matricula', repetir: 'checkVoteMat', dica: 'vt-mat-hint', cartao: 'vt-emp-card', botao: 'vt1-next',
     meta: e => `${e.shift} · ${e.sector}`,
     guardar: e => { S.vEmp = e; },
+    /* A matricula esta no cracha de todo mundo. A data de admissao
+       nao, e o servidor nunca devolve: so diz se existe. */
+    depois: emp => {
+      const pede = DB.online ? emp.tem_admissao !== false : !!emp.admission_date;
+      $('vt-adm-group').classList.toggle('hidden', !pede);
+      if (pede) { $('vt1-next').disabled = true; checkVoteAdm(); }
+    },
   });
+}
+
+function checkVoteAdm() {
+  const v = $('vt-admissao').value, hint = $('vt-adm-hint');
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v) <= new Date();
+  $('vt-admissao').className = v ? (ok ? 'form-input ok' : 'form-input err') : 'form-input';
+  $('vt1-next').disabled = !(S.vEmp && ok);
+  if (v && !ok) { hint.textContent = 'Data inválida.'; hint.className = 'field-hint err'; }
+  else { hint.textContent = 'A matrícula está no crachá; a data de admissão, não. Confirmar as duas garante que ninguém vote no seu lugar.'; hint.className = 'field-hint'; }
 }
 
 function votoStep(n) {
@@ -1023,14 +1045,31 @@ function votoStep(n) {
 }
 function pickCand(id) { S.vCand = id; votoStep(3); }
 
+/* O servidor devolve codigo seco; aqui vira frase de gente. */
+function mensagemVoto(e) {
+  const m = String(e.message || e);
+  if (m.includes('ADMISSAO_OBRIGATORIA')) return 'Informe sua data de admissão para votar.';
+  if (m.includes('ADMISSAO_NAO_CONFERE'))  return 'A data de admissão não confere com o cadastro. Procure a supervisão se estiver errada.';
+  if (m.includes('JA_VOTOU'))              return 'Esta matrícula já votou nesta eleição.';
+  if (m.includes('ELEICAO_FECHADA'))       return 'Esta eleição já foi encerrada.';
+  if (m.includes('ELEICAO_DE_OUTRO_CD'))   return 'Esta eleição é de outro CD.';
+  if (m.includes('MATRICULA_INVALIDA'))    return 'Matrícula não encontrada ou inativa.';
+  return m;
+}
+
 async function confirmVote() {
   try {
+    const adm = ($('vt-admissao').value || '') || null;
     if (DB.online) {
       // O vínculo eleitor→candidato nunca trafega de volta: a função
       // grava o voto no servidor e não devolve o candidato escolhido.
-      await DB.rpc('cast_vote', { p_matricula: S.vEmp.matricula, p_candidate: S.vCand });
+      await DB.rpc('cast_vote', { p_matricula: S.vEmp.matricula, p_candidate: S.vCand, p_admissao: adm });
       await refreshVoteCache();
     } else {
+      const emp = M.employees.find(e => e.matricula === S.vEmp.matricula);
+      if (emp && emp.admission_date && adm !== String(emp.admission_date).slice(0, 10)) {
+        toast('A data de admissão não confere com o cadastro.', 'orange'); return;
+      }
       const dup = M.votes.find(x => x.election_id === S.vElection.id
         && x.voter_matricula === S.vEmp.matricula && x.status === 'valid');
       if (dup) { toast('Esta matrícula já votou.', 'orange'); backToCanal(); return; }
@@ -1042,7 +1081,7 @@ async function confirmVote() {
       });
       M.votes.push(rec);
     }
-  } catch (e) { toast(e.message, 'red'); return; }
+  } catch (e) { toast(mensagemVoto(e), 'red'); return; }
   ['voto-1', 'voto-2', 'voto-3'].forEach(i => $(i).classList.add('hidden'));
   $('voto-ok').classList.remove('hidden');
 }
@@ -2221,7 +2260,7 @@ async function confirmCancelVote() {
   if (reason.length < 10) return;
   try {
     if (DB.online) {
-      await DB.rpc('cancel_vote', { p_vote: S._cancelVoteId, p_reason: reason });
+      await DB.rpc('cancel_vote', { p_participation: S._cancelVoteId, p_reason: reason });
       await refreshVoteCache();
     } else {
       const patch = { status: 'cancelled', cancelled_at: Date.now(), cancelled_by: S.user.name, cancel_reason: reason };
@@ -2252,6 +2291,8 @@ function renderElections() {
     const votes = validVotes(el.id).length;
     const emps = M.employees.filter(e => e.cd === el.cd && e.active !== false).length;
     const days = Math.floor((Date.now() - toMs(el.created_at)) / DAY);
+    const quorum = el.quorum_pct == null ? 50 : el.quorum_pct;
+    const adesao = emps ? Math.round(votes / emps * 100) : 0;
     $('election-current').innerHTML = `<div class="period-card open">
       <div class="period-head">
         <div><div class="period-title">${esc(el.title)}</div>
@@ -2261,10 +2302,13 @@ function renderElections() {
       <div class="countdown">
         <div class="cd-box"><div class="cd-num">${votes}</div><div class="cd-lbl">Votos</div></div>
         <div class="cd-box"><div class="cd-num">${emps}</div><div class="cd-lbl">Aptos</div></div>
-        <div class="cd-box"><div class="cd-num">${emps ? Math.round(votes / emps * 100) : 0}%</div><div class="cd-lbl">Adesão</div></div>
+        <div class="cd-box"><div class="cd-num ${adesao >= quorum ? 'ok' : 'baixo'}">${adesao}%</div><div class="cd-lbl">Adesão</div></div>
         <div class="cd-box"><div class="cd-num">${cands.length}</div><div class="cd-lbl">Candidatos</div></div>
       </div>
-      <div class="progress-track"><div class="progress-fill" style="width:${emps ? Math.round(votes / emps * 100) : 0}%"></div></div>
+      <div class="progress-track"><div class="progress-fill" style="width:${adesao}%"></div></div>
+      <div class="quorum-nota ${adesao >= quorum ? 'ok' : ''}">${adesao >= quorum
+        ? `${ico('check', 12)} Quórum de ${quorum}% atingido.`
+        : `${ico('alerta', 12)} Quórum de ${quorum}% ainda não atingido — faltam ${Math.max(0, Math.ceil(emps * quorum / 100) - votes)} voto${Math.ceil(emps * quorum / 100) - votes !== 1 ? 's' : ''}. Dá para encerrar assim mesmo, mas fica registrado.`}</div>
       <div style="margin-top:1.25rem">
         ${cands.length ? cands.map(c => `<div class="list-item" style="margin-bottom:7px">
           <div class="list-avatar emp">${esc(initials(c.name))}</div>
@@ -2281,7 +2325,10 @@ function renderElections() {
     <div class="hist-card">
       <div class="hist-head"><div><div class="hist-title">${esc(e.title)}</div>
         <div class="hist-meta">${esc(e.cd)} · ${fmtDateFull(e.created_at)} a ${fmtDateFull(e.closed_at)} · ${e.total_votes || 0} votos</div></div>
-        <span class="badge badge-gray">Encerrada</span></div>
+        <span class="badge ${e.quorum_ok === false ? 'badge-orange' : 'badge-gray'}">${
+          e.quorum_ok === false ? 'Encerrada sem quórum' : 'Encerrada'}</span></div>
+      ${e.turnout_pct != null ? `<div class="quorum-nota ${e.quorum_ok === false ? '' : 'ok'}">
+        Adesão de ${e.turnout_pct}% (${e.total_votes || 0} de ${e.aptos || 0} aptos) · quórum de ${e.quorum_pct == null ? 50 : e.quorum_pct}%</div>` : ''}
       ${(e.winners || []).map(w => `<div class="winner-row"><span class="winner-medal">${ico('trofeu', 15)}</span>
         <div><div class="winner-name">${esc(w.name)}${seloDesempate(w)}</div>
         <div class="winner-meta">${esc(w.shift)} · ${w.votes} voto${w.votes !== 1 ? 's' : ''}</div>${seloDesempate(w, true)}</div></div>`).join('')}
@@ -2350,8 +2397,27 @@ function apurarVencedores(id, decisoes) {
 function closeElection(id) {
   const empates = empatesDe(id);
   if (empates.length) { abrirDesempate(id, empates); return; }
-  confirmAction('Encerrar eleição', 'Os votos serão apurados e os mais votados de cada turno serão registrados como porta-vozes. Esta ação não pode ser desfeita.',
-    () => encerrarDeFato(id, null));
+  pedirConfirmacaoEncerrar(id, null);
+}
+
+/* Uma confirmação só, que já diz tudo que o gestor precisa saber
+   antes de clicar: o que vai acontecer e se o quórum foi atingido. */
+function pedirConfirmacaoEncerrar(id, decisoes) {
+  const a = adesaoDe(id);
+  const baixo = a.adesao < a.quorum;
+  const texto =
+    (decisoes ? 'Os porta-vozes serão registrados, incluindo os turnos decididos pela gestão. '
+              : 'Os votos serão apurados e os mais votados de cada turno serão registrados como porta-vozes. ')
+    + 'Esta ação não pode ser desfeita.'
+    + (baixo
+        ? `<div class="quorum-nota" style="margin-top:.9rem">Votaram <strong>${a.votos} de ${a.aptos}</strong> `
+          + `colaboradores aptos — <strong>${a.adesao}%</strong>, abaixo do quórum de ${a.quorum}%. `
+          + `Encerrando agora, o histórico vai registrar que o quórum não foi atingido. `
+          + `Se preferir, cancele e deixe a eleição aberta por mais tempo.</div>`
+        : `<div class="quorum-nota ok" style="margin-top:.9rem">Adesão de ${a.adesao}% `
+          + `(${a.votos} de ${a.aptos} aptos) — quórum de ${a.quorum}% atingido.</div>`);
+  confirmAction(baixo ? 'Encerrar sem quórum?' : 'Encerrar eleição', texto,
+    () => encerrarDeFato(id, decisoes, true), true);
 }
 
 /* Tela de desempate: um bloco por turno empatado, cada um com
@@ -2398,22 +2464,35 @@ function escolherDesempate(i, candId) {
 function confirmDesempate() {
   const d = S._desempate; if (!d) return;
   closeModal('modal-desempate');
-  confirmAction('Encerrar eleição',
-    'Os porta-vozes serão registrados, incluindo os turnos decididos pela gestão. Esta ação não pode ser desfeita.',
-    () => encerrarDeFato(d.id, d.escolhas));
+  pedirConfirmacaoEncerrar(d.id, d.escolhas);
 }
 
-async function encerrarDeFato(id, decisoes) {
+/* Adesao da eleicao: votos validos sobre colaboradores ativos do CD. */
+function adesaoDe(id) {
+  const el = byId(M.elections, id); if (!el) return { adesao: 0, aptos: 0, votos: 0, quorum: 50 };
+  const aptos = M.employees.filter(e => e.cd === el.cd && e.active !== false).length;
+  const votos = validVotes(id).length;
+  return { adesao: aptos ? Math.round(votos * 100 / aptos) : 0, aptos, votos,
+           quorum: el.quorum_pct == null ? 50 : el.quorum_pct };
+}
+
+async function encerrarDeFato(id, decisoes, semQuorum) {
   const el = byId(M.elections, id); if (!el) return;
   const winners = apurarVencedores(id, decisoes);
+  const a = adesaoDe(id);
+  /* A confirmação já avisou sobre o quórum; isto aqui é só rede de
+     segurança para chamadas que não passaram por ela. */
+  if (!semQuorum && a.adesao < a.quorum) { pedirConfirmacaoEncerrar(id, decisoes); return; }
   try {
     if (DB.online) {
-      await DB.rpc('close_election', { p_election: id, p_tiebreaks: decisoes || {} });
+      await DB.rpc('close_election', { p_election: id, p_tiebreaks: decisoes || {},
+                                       p_sem_quorum: !!semQuorum });
       M.elections = await DB.select('elections');
       await refreshVoteCache();
     } else {
       const patch = { status: 'closed', closed_at: Date.now(), winners,
-                      total_votes: validVotes(id).length };
+                      total_votes: a.votos, aptos: a.aptos,
+                      turnout_pct: a.adesao, quorum_ok: a.adesao >= a.quorum };
       await DB.update('elections', id, patch);
       Object.assign(el, patch);
     }
@@ -2434,6 +2513,10 @@ function mensagemEncerramento(e) {
   if (m.startsWith('MOTIVO_CURTO'))      return `O motivo do desempate em ${turno} precisa de pelo menos 10 caracteres.`;
   if (m.startsWith('DESEMPATE_INVALIDO'))return `A pessoa escolhida em ${turno} não está entre os empatados. Recarregue e tente de novo.`;
   if (m.startsWith('ELEICAO_NAO_ABERTA'))return 'Esta eleição já foi encerrada.';
+  if (m.startsWith('SEM_QUORUM')) {
+    const [, ad, qu] = m.split(':');
+    return `Participação de ${ad}%, abaixo do quórum de ${qu}%. Recarregue a página e tente de novo.`;
+  }
   if (m.startsWith('SEM_PERMISSAO'))     return 'Apenas o administrador pode encerrar a eleição.';
   // A versao com desempate so existe depois do script 18.
   if (/PGRST202|Could not find the function|does not exist/i.test(m))
@@ -2471,6 +2554,13 @@ function openExclude(candId) {
     <div><div class="vote-modal-name">${esc(c.name)}</div>
     <div class="vote-modal-meta">${esc(c.shift)} · ${esc(c.sector || '')}</div>
     <div style="font-size:12px;color:var(--blue2);margin-top:4px">${ico('urna',12)} ${v} voto${v !== 1 ? 's' : ''}</div></div>`;
+  /* Quem votou nele nao vota de novo. Deixar votar revelaria em
+     quem a pessoa tinha votado, que e justo o que a urna esconde. */
+  $('excl-aviso').innerHTML = v > 0
+    ? `<strong>${v} pessoa${v > 1 ? 's já votaram' : ' já votou'} neste candidato</strong> e não poderá votar de novo. `
+      + `Liberar esses votos revelaria quem tinha votado nele, que é exatamente o que o voto secreto impede.`
+    : '';
+  $('excl-aviso').classList.toggle('hidden', v === 0);
   $('excl-reason').value = ''; $('excl-char').textContent = '0 / 200'; $('excl-btn').disabled = true;
   openModal('modal-excluir');
   setTimeout(() => $('excl-reason').focus(), 100);
