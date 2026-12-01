@@ -681,8 +681,8 @@ function renderHomeHistory() {
       </div>
       ${(e.winners || []).map(w => `<div class="winner-row">
         <span class="winner-medal">${ico('trofeu', 15)}</span>
-        <div><div class="winner-name">${esc(w.name)}</div>
-        <div class="winner-meta">${esc(w.shift)} · ${w.votes} voto${w.votes !== 1 ? 's' : ''}</div></div>
+        <div><div class="winner-name">${esc(w.name)}${seloDesempate(w)}</div>
+        <div class="winner-meta">${esc(w.shift)} · ${w.votes} voto${w.votes !== 1 ? 's' : ''}</div>${seloDesempate(w, true)}</div>
       </div>`).join('')}
     </div>`).join('');
 }
@@ -2283,8 +2283,8 @@ function renderElections() {
         <div class="hist-meta">${esc(e.cd)} · ${fmtDateFull(e.created_at)} a ${fmtDateFull(e.closed_at)} · ${e.total_votes || 0} votos</div></div>
         <span class="badge badge-gray">Encerrada</span></div>
       ${(e.winners || []).map(w => `<div class="winner-row"><span class="winner-medal">${ico('trofeu', 15)}</span>
-        <div><div class="winner-name">${esc(w.name)}</div>
-        <div class="winner-meta">${esc(w.shift)} · ${w.votes} voto${w.votes !== 1 ? 's' : ''}</div></div></div>`).join('')}
+        <div><div class="winner-name">${esc(w.name)}${seloDesempate(w)}</div>
+        <div class="winner-meta">${esc(w.shift)} · ${w.votes} voto${w.votes !== 1 ? 's' : ''}</div>${seloDesempate(w, true)}</div></div>`).join('')}
     </div>`).join('') : noData('Nenhuma eleição encerrada ainda.');
 }
 async function createElection(cd) {
@@ -2294,31 +2294,153 @@ async function createElection(cd) {
   renderElections(); renderVoteDash(); renderHome();
   toast('Eleição aberta! Agora cadastre os candidatos.', 'green');
 }
+/* Um porta-voz escolhido pela gestao precisa aparecer como tal
+   em toda parte onde o nome dele aparece. */
+function seloDesempate(w, comMotivo) {
+  if (!w || !w.tie_break) return '';
+  const t = w.tie_break;
+  if (!comMotivo) return `<span class="winner-tb">${ico('alerta', 10)} Desempate</span>`;
+  return `<div class="winner-motivo">Empate de ${t.tied} candidatos com ${w.votes} voto${w.votes !== 1 ? 's' : ''}. `
+    + `Decisão de ${esc(t.by || 'gestão')}: ${esc(t.reason || '')}</div>`;
+}
+
+/* Turnos em que o primeiro lugar esta empatado.
+   Empate nao e desempatado pelo sistema: quem decide e a gestao,
+   com motivo registrado junto do eleito. */
+function empatesDe(id) {
+  const cands = candidatesOf(id), tally = tallyFor(id);
+  return uniq(cands.map(c => c.shift)).map(sh => {
+    const doTurno = cands.filter(c => c.shift === sh)
+      .map(c => ({ ...c, votes: tally[c.id] || 0 }));
+    const topo = Math.max(0, ...doTurno.map(c => c.votes));
+    const empatados = doTurno.filter(c => c.votes === topo);
+    return { shift: sh, votes: topo, candidates: empatados };
+  }).filter(e => e.votes > 0 && e.candidates.length > 1)
+    .sort((a, b) => SHIFTS.indexOf(a.shift) - SHIFTS.indexOf(b.shift));
+}
+
+/* Vencedor de cada turno quando nao ha empate pendente.
+   decisoes: { '1º Turno': { candidate, reason } } */
+function apurarVencedores(id, decisoes) {
+  const cands = candidatesOf(id), tally = tallyFor(id), out = [];
+  SHIFTS.forEach(sh => {
+    const doTurno = cands.filter(c => c.shift === sh)
+      .map(c => ({ ...c, votes: tally[c.id] || 0 }));
+    if (!doTurno.length) return;
+    const topo = Math.max(...doTurno.map(c => c.votes));
+    if (topo <= 0) return;
+    const empatados = doTurno.filter(c => c.votes === topo);
+    let eleito = empatados[0], tb = null;
+    if (empatados.length > 1) {
+      const d = (decisoes || {})[sh];
+      const escolhido = d && empatados.find(c => c.id === d.candidate);
+      if (!escolhido) return;                 // sem decisao, turno fica vago
+      eleito = escolhido;
+      tb = { by: S.user ? S.user.name : 'Administrador', reason: d.reason,
+             tied: empatados.length, at: new Date().toISOString() };
+    }
+    const w = { id: eleito.id, name: eleito.name, shift: sh,
+                sector: eleito.sector, votes: topo };
+    if (tb) w.tie_break = tb;
+    out.push(w);
+  });
+  return out;
+}
+
 function closeElection(id) {
+  const empates = empatesDe(id);
+  if (empates.length) { abrirDesempate(id, empates); return; }
+  confirmAction('Encerrar eleição', 'Os votos serão apurados e os mais votados de cada turno serão registrados como porta-vozes. Esta ação não pode ser desfeita.',
+    () => encerrarDeFato(id, null));
+}
+
+/* Tela de desempate: um bloco por turno empatado, cada um com
+   os candidatos e o motivo da escolha. */
+function abrirDesempate(id, empates) {
+  S._desempate = { id, empates, escolhas: {} };
+  $('des-intro').innerHTML = `A apuração terminou com empate em <strong>${empates.length} turno${empates.length > 1 ? 's' : ''}</strong>. `
+    + `O sistema não escolhe por conta própria: indique quem assume e registre o motivo. `
+    + `A decisão fica gravada junto do eleito e aparece no histórico da eleição.`;
+  $('des-corpo').innerHTML = empates.map((e, i) => `
+    <div class="des-bloco" id="des-bloco-${i}">
+      <div class="des-turno">${esc(e.shift)}<span class="des-empate">${e.candidates.length} candidatos com ${e.votes} voto${e.votes !== 1 ? 's' : ''}</span></div>
+      <div class="des-opcoes">
+        ${e.candidates.map(c => `
+          <label class="des-op">
+            <input type="radio" name="des-${i}" value="${c.id}" onchange="escolherDesempate(${i}, '${c.id}')">
+            <span class="des-av">${esc(initials(c.name))}</span>
+            <span><span class="des-nome">${esc(c.name)}</span>
+            <span class="des-meta">${esc(c.sector || '—')}</span></span>
+          </label>`).join('')}
+      </div>
+      <textarea class="form-input" id="des-motivo-${i}" rows="2" maxlength="200"
+        placeholder="Por que esta pessoa assume o turno? (mínimo 10 caracteres)"
+        oninput="escolherDesempate(${i})"></textarea>
+    </div>`).join('');
+  $('des-btn').disabled = true;
+  openModal('modal-desempate');
+}
+
+function escolherDesempate(i, candId) {
+  const d = S._desempate; if (!d) return;
+  const sh = d.empates[i].shift;
+  const atual = d.escolhas[sh] || {};
+  if (candId) atual.candidate = candId;
+  atual.reason = ($('des-motivo-' + i).value || '').trim();
+  d.escolhas[sh] = atual;
+  const completo = d.empates.every(e => {
+    const x = d.escolhas[e.shift];
+    return x && x.candidate && (x.reason || '').length >= 10;
+  });
+  $('des-btn').disabled = !completo;
+}
+
+function confirmDesempate() {
+  const d = S._desempate; if (!d) return;
+  closeModal('modal-desempate');
+  confirmAction('Encerrar eleição',
+    'Os porta-vozes serão registrados, incluindo os turnos decididos pela gestão. Esta ação não pode ser desfeita.',
+    () => encerrarDeFato(d.id, d.escolhas));
+}
+
+async function encerrarDeFato(id, decisoes) {
   const el = byId(M.elections, id); if (!el) return;
-  confirmAction('Encerrar eleição', 'Os votos serão apurados e os mais votados de cada turno serão registrados como porta-vozes. Esta ação não pode ser desfeita.', async () => {
-    const cands = candidatesOf(id), tally = tallyFor(id);
-    const winners = [];
-    SHIFTS.forEach(sh => {
-      const inShift = cands.filter(c => c.shift === sh).map(c => ({ ...c, votes: tally[c.id] || 0 }))
-        .sort((a, b) => b.votes - a.votes);
-      if (inShift.length && inShift[0].votes > 0) {
-        winners.push({ id: inShift[0].id, name: inShift[0].name, shift: sh, sector: inShift[0].sector, votes: inShift[0].votes });
-      }
-    });
+  const winners = apurarVencedores(id, decisoes);
+  try {
     if (DB.online) {
-      await DB.rpc('close_election', { p_election: id });
+      await DB.rpc('close_election', { p_election: id, p_tiebreaks: decisoes || {} });
       M.elections = await DB.select('elections');
       await refreshVoteCache();
     } else {
-      const patch = { status: 'closed', closed_at: Date.now(), winners, total_votes: validVotes(id).length };
+      const patch = { status: 'closed', closed_at: Date.now(), winners,
+                      total_votes: validVotes(id).length };
       await DB.update('elections', id, patch);
       Object.assign(el, patch);
     }
-    renderElections(); renderVoteDash(); renderHome();
-    toast(winners.length ? `Eleição encerrada! ${winners.length} porta-voz(es) eleito(s).` : 'Eleição encerrada sem votos.', 'green');
-  });
+  } catch (e) {
+    toast(mensagemEncerramento(e), 'red');
+    return;
+  }
+  renderElections(); renderVoteDash(); renderHome();
+  const n = (byId(M.elections, id) || { winners }).winners || winners;
+  toast(n.length ? `Eleição encerrada! ${n.length} porta-voz(es) eleito(s).` : 'Eleição encerrada sem votos.', 'green');
 }
+
+/* Os erros do banco vem com o turno colado: EMPATE_PENDENTE:2º Turno */
+function mensagemEncerramento(e) {
+  const m = String(e.message || e);
+  const turno = m.includes(':') ? m.split(':').slice(1).join(':').trim() : '';
+  if (m.startsWith('EMPATE_PENDENTE'))   return `Ainda há empate em ${turno}. Recarregue a página — podem ter entrado votos novos.`;
+  if (m.startsWith('MOTIVO_CURTO'))      return `O motivo do desempate em ${turno} precisa de pelo menos 10 caracteres.`;
+  if (m.startsWith('DESEMPATE_INVALIDO'))return `A pessoa escolhida em ${turno} não está entre os empatados. Recarregue e tente de novo.`;
+  if (m.startsWith('ELEICAO_NAO_ABERTA'))return 'Esta eleição já foi encerrada.';
+  if (m.startsWith('SEM_PERMISSAO'))     return 'Apenas o administrador pode encerrar a eleição.';
+  // A versao com desempate so existe depois do script 18.
+  if (/PGRST202|Could not find the function|does not exist/i.test(m))
+    return 'O banco ainda está na versão antiga: rode o script 18-desempate-pela-gestao.sql no Supabase antes de encerrar.';
+  return m;
+}
+
 function openCandModal() {
   const cd = currentCd();
   const el = openElection(cd); if (!el) return;
