@@ -1001,3 +1001,242 @@ button .ic,.badge .ic,.list-meta .ic,.occ-meta .ic{margin-right:1px}
   color: var(--blue2); font: inherit; font-weight: 600;
   text-decoration: underline; cursor: pointer;
 }
+
+/* ===========================================================
+   Padrão trazido do Painel de Produtividade
+   =========================================================== */
+
+/* ---- Chips de contagem antes da tabela ---- */
+.cont-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 11px; }
+
+.chip-cont {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border-radius: 999px;
+  border: 1px solid #dde5f1; background: #fff;
+  font: inherit; font-size: .79rem; font-weight: 600; color: #46526b;
+  cursor: pointer; transition: .14s;
+}
+.chip-cont b { font-weight: 800; color: #0f1c36; }
+.chip-cont:hover { border-color: #c9d5e7; background: #f4f7fc; }
+.chip-cont.on { background: #e3edfc; border-color: #1d5bd0; color: #1d5bd0; }
+.chip-cont.on b { color: #1d5bd0; }
+.chip-cont.verde.on { background: #e6f6ec; border-color: #0ca30c; color: #0b7a30; }
+.chip-cont.verde.on b { color: #0b7a30; }
+.chip-cont.cinza.on { background: #eef1f6; border-color: #6f7a90; color: #46526b; }
+.chip-cont.cinza.on b { color: #46526b; }
+
+/* ---- Rodapé da tabela: quantas linhas de quantas ---- */
+.tab-rodape {
+  padding: 9px 2px 0;
+  font-size: .78rem; color: #6f7a90;
+}
+.tab-rodape:empty { display: none; }
+
+/* ---- Linha vazia que explica em vez de só dizer "nada" ---- */
+.td-vazio {
+  text-align: center; padding: 2rem 1rem;
+  color: #6f7a90; font-size: .86rem;
+}
+
+/* ---- Explicação ao lado do título da seção ---- */
+.sec-nota {
+  font-weight: 500; font-size: .79rem; color: #6f7a90;
+  margin-left: 9px; line-height: 1.45;
+}
+@media (max-width: 760px) {
+  .sec-nota { display: block; margin: 4px 0 0; }
+}
+
+/* ---- Barra fixa com atalhos para as seções ---- */
+.saltos {
+  /* A .nav tem 60px e e sticky: top:0 esconderia a barra atras dela. */
+  position: sticky; top: 60px; z-index: 200;
+  display: none; align-items: center; gap: 9px;
+  border-radius: 0 0 12px 12px;
+  padding: 8px 18px;
+  background: #16407e;
+  box-shadow: 0 6px 18px -10px rgba(10,44,110,.6);
+}
+.saltos.on { display: flex; }
+.saltos .marca {
+  font-size: .82rem; font-weight: 800; color: #fff;
+  display: flex; align-items: center; gap: 7px; margin-right: 4px;
+}
+.saltos .chip-cd {
+  font-size: .72rem; font-weight: 700; color: #cfe0f7;
+  background: rgba(255,255,255,.14); border-radius: 999px; padding: 3px 10px;
+}
+.saltos .atalhos { display: flex; gap: 5px; margin-left: auto; flex-wrap: wrap; }
+.saltos .atalhos a {
+  font-size: .76rem; font-weight: 600; color: #cfe0f7;
+  text-decoration: none; padding: 4px 11px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.22); transition: .14s;
+}
+.saltos .atalhos a:hover { background: rgba(255,255,255,.14); color: #fff; }
+.saltos .atalhos a.on { background: #fff; color: #16407e; border-color: #fff; }
+@media (max-width: 760px) {
+  .saltos { padding: 7px 12px; top: 56px; }
+  .saltos .atalhos { display: none; }
+}
+
+/* ---- Rodapé de procedência dos dados ---- */
+.procedencia {
+  margin: 20px 0 6px; padding: 13px 16px;
+  background: #e9eff8; border-radius: 11px;
+  font-size: .78rem; color: #46526b; line-height: 1.6;
+}
+.procedencia b { color: #0f1c36; font-weight: 700; }
+.procedencia .sep { color: #a8b5ca; margin: 0 7px; }
+
+/* ---- Bloco "Como os números são calculados" ---- */
+.metodo {
+  margin: 10px 0 4px; border: 1px solid #dde5f1;
+  border-radius: 11px; background: #fff; overflow: hidden;
+}
+.metodo > summary {
+  list-style: none; cursor: pointer;
+  padding: 12px 16px; font-size: .84rem; font-weight: 700; color: #0f1c36;
+  display: flex; align-items: center; gap: 9px;
+}
+.metodo > summary::-webkit-details-marker { display: none; }
+.metodo > summary span { font-weight: 500; color: #6f7a90; font-size: .79rem; }
+.metodo > summary::after {
+  content: '⌄'; margin-left: auto; color: #6f7a90; font-size: 1rem; line-height: 1;
+}
+.metodo[open] > summary::after { content: '⌃'; }
+.metodo .corpo {
+  padding: 2px 16px 15px; font-size: .82rem; color: #46526b; line-height: 1.65;
+  border-top: 1px solid #eef3fa;
+}
+.metodo .corpo p { margin: 9px 0 0; }
+.metodo .corpo b { color: #0f1c36; }
+
+/* ===========================================================
+   Modo vidro
+   Painel operacional: a transparência não pode custar leitura.
+   Por isso o vidro é claro (62–75% de branco) e o texto segue
+   escuro; o blur serve para dar profundidade, não para desbotar.
+   =========================================================== */
+
+html[data-vidro="on"] body {
+  background: #cfdcf4;
+}
+/* O desfoque precisa de algo colorido atrás para aparecer;
+   sem estas manchas o vidro vira apenas cinza. */
+html[data-vidro="on"] body::before {
+  content: ''; position: fixed; inset: -25vh -15vw; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(40vw 40vw at 10% 6%,   rgba(29,91,208,.78), transparent 58%),
+    radial-gradient(34vw 34vw at 92% 10%,  rgba(0,170,120,.55), transparent 58%),
+    radial-gradient(44vw 44vw at 78% 92%,  rgba(10,44,110,.85), transparent 60%),
+    radial-gradient(32vw 32vw at 18% 88%,  rgba(120,90,230,.55), transparent 58%),
+    radial-gradient(30vw 30vw at 50% 48%,  rgba(80,160,255,.42), transparent 62%),
+    linear-gradient(160deg, #dbe6fb 0%, #b9cdf0 100%);
+}
+
+/* ---- Superfícies ---- */
+html[data-vidro="on"] .chart-card,
+html[data-vidro="on"] .kpi-card.light,
+html[data-vidro="on"] .mini-c,
+html[data-vidro="on"] .hero-mini,
+html[data-vidro="on"] .dash-header,
+html[data-vidro="on"] .dash-tabs,
+html[data-vidro="on"] .page-header,
+html[data-vidro="on"] .login-card,
+html[data-vidro="on"] .metodo,
+html[data-vidro="on"] .modal,
+html[data-vidro="on"] .qr-card,
+html[data-vidro="on"] .theme-editor-item {
+  background: rgba(255, 255, 255, .58);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, .7);
+  box-shadow: 0 14px 34px -20px rgba(10, 44, 110, .5);
+}
+html[data-vidro="on"] .modal {
+  background: rgba(255, 255, 255, .86);
+  box-shadow: 0 26px 70px -24px rgba(4, 51, 110, .6);
+}
+html[data-vidro="on"] .modal-overlay {
+  background: rgba(4, 51, 107, .34);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+
+/* ---- Faixas escuras: vidro fumê, não branco ---- */
+html[data-vidro="on"] .nav,
+html[data-vidro="on"] .saltos {
+  background: rgba(8, 40, 100, .62);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  border-bottom: 1px solid rgba(255, 255, 255, .16);
+}
+html[data-vidro="on"] .kpi-card.dark,
+html[data-vidro="on"] .hero {
+  background: linear-gradient(145deg, rgba(10, 44, 110, .82), rgba(18, 58, 99, .74));
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, .18);
+}
+
+/* ---- Elementos do padrão produtividade ---- */
+html[data-vidro="on"] .chip-cont {
+  background: rgba(255, 255, 255, .6);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border-color: rgba(255, 255, 255, .8);
+}
+html[data-vidro="on"] .chip-cont.on { background: rgba(227, 237, 252, .85); border-color: #1d5bd0; }
+html[data-vidro="on"] .procedencia {
+  background: rgba(233, 239, 248, .6);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, .7);
+}
+html[data-vidro="on"] .info-box {
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, .6);
+}
+html[data-vidro="on"] .form-input,
+html[data-vidro="on"] .form-select {
+  background: rgba(255, 255, 255, .72);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+/* O cabeçalho da tabela fica grudado no vidro do card; opaco
+   demais corta o efeito, transparente demais perde a separação. */
+html[data-vidro="on"] .data-table thead th {
+  background: rgba(238, 243, 250, .78);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+html[data-vidro="on"] .data-table tbody tr:hover { background: rgba(255, 255, 255, .5); }
+
+/* ---- Botão que liga e desliga ---- */
+.btn-vidro { display: inline-flex; align-items: center; gap: 6px; }
+.btn-vidro .ponto {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #c9d5e7; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+}
+html[data-vidro="on"] .btn-vidro .ponto { background: #1d5bd0; }
+
+/* ---- Navegador sem backdrop-filter: opacidade maior no lugar ---- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-vidro="on"] .chart-card,
+  html[data-vidro="on"] .kpi-card.light,
+  html[data-vidro="on"] .mini-c,
+  html[data-vidro="on"] .hero-mini,
+  html[data-vidro="on"] .dash-header,
+  html[data-vidro="on"] .dash-tabs,
+  html[data-vidro="on"] .metodo,
+  html[data-vidro="on"] .modal { background: rgba(255, 255, 255, .93); }
+  html[data-vidro="on"] .nav,
+  html[data-vidro="on"] .saltos { background: rgba(8, 40, 100, .95); }
+}
+
+/* ---- Quem pediu menos movimento não ganha blur pesado ---- */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-vidro="on"] .chart-card,
+  html[data-vidro="on"] .kpi-card.light,
+  html[data-vidro="on"] .mini-c,
+  html[data-vidro="on"] .hero-mini { background: rgba(255, 255, 255, .95); }
+}
+
+/* Cards de altura natural: o card de barras nao precisa esticar
+   ate a altura do card de roscas ao lado. */
+.dash-panel .chart-grid { align-items: start; }

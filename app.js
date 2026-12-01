@@ -196,6 +196,27 @@ function toMs(v) {
 const elapsed = o => Date.now() - toMs(o.created_at);
 
 /* Prazo vigente: o original, ou o novo prazo se houve prorrogação. */
+/* Um mesmo assunto existe nos três CDs, cada um com seu id.
+   Agrupar por id faz "Limpeza" aparecer três vezes na visão
+   Regional — e discordar do PDF, que sempre agrupou por nome. */
+const rotuloTema = o => (byId(M.log_themes, o.theme_id) || { label: '—' }).label;
+
+function agruparPorTema(lista, comIcone) {
+  return uniq(lista.map(rotuloTema)).map(label => {
+    const all = lista.filter(o => rotuloTema(o) === label);
+    const d = all.filter(o => o.status === 'done').length;
+    const e = all.filter(o => o.status === 'open' && remaining(o) <= 0).length;
+    const r = { label, total: all.length, done: d, expired: e,
+                pct: all.length ? Math.round(d / all.length * 100) : 0 };
+    if (comIcone) {
+      const t = M.log_themes.find(x => x.label === label);
+      r.icon = t ? t.icon : '';
+      r.cds = uniq(all.map(o => o.cd)).length;
+    }
+    return r;
+  }).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+}
+
 function prazoDe(o) {
   if (o.deadline_at) return toMs(o.deadline_at);
   return toMs(o.created_at) + (o.sla_hours || 72) * H;
@@ -1718,6 +1739,12 @@ function employeeHistory(emp) {
   return { done, total: rounds.length };
 }
 
+function filtroPart(v) {
+  $('part-filter').value = v;
+  S._mais_part = 0;
+  renderPartTable();
+}
+
 function renderPartTable() {
   const rd = S._partRound; if (!rd) return;
   const q = ($('part-search').value || '').toLowerCase().trim();
@@ -1730,9 +1757,27 @@ function renderPartTable() {
   if (q) rows = rows.filter(r => r.emp.matricula.toLowerCase().includes(q)
     || r.emp.name.toLowerCase().includes(q)
     || (r.emp.job_title || '').toLowerCase().includes(q));
+  // contagem antes da lista, como no painel de produtividade
+  const todas = rows;
+  const nFez = todas.filter(r => r.part).length;
+  const cont = $('part-contagem');
+  if (cont) cont.innerHTML = `
+    <button class="chip-cont ${f === 'todos' ? 'on' : ''}" onclick="filtroPart('todos')">Todos <b>${todas.length}</b></button>
+    <button class="chip-cont verde ${f === 'fez' ? 'on' : ''}" onclick="filtroPart('fez')">Responderam <b>${nFez}</b></button>
+    <button class="chip-cont cinza ${f === 'falta' ? 'on' : ''}" onclick="filtroPart('falta')">Faltam <b>${todas.length - nFez}</b></button>`;
+
   if (f === 'fez') rows = rows.filter(r => r.part);
   if (f === 'falta') rows = rows.filter(r => !r.part);
   rows.sort((a, b) => (a.part ? 1 : 0) - (b.part ? 1 : 0) || a.emp.name.localeCompare(b.emp.name));
+
+  const total = rows.length;
+  const limite = LINHAS_PAGINA + (S._mais_part || 0);
+  const cortou = total > limite;
+  rows = rows.slice(0, limite);
+  const rodape = $('part-rodape');
+  if (rodape) rodape.innerHTML = cortou
+    ? `Mostrando ${rows.length} de ${total}. <button class="link-btn" onclick="maisLinhas('part')">Mostrar mais 60</button>`
+    : (total ? `${total} ${total === 1 ? 'colaborador' : 'colaboradores'}.` : '');
 
   $('part-tbody').innerHTML = rows.length ? rows.map(r => {
     const h = r.hist;
@@ -1873,24 +1918,28 @@ function renderLogDash() {
         <div><div class="mini-v">${tempoMedio}h</div><div class="mini-l">Tempo médio</div></div></div>
     </div>`;
 
-  const ids = uniq(l.map(o => o.theme_id));
-  const stats = ids.map(id => {
-    const t = byId(M.log_themes, id) || { icon: '', label: '—' };
-    const all = l.filter(o => o.theme_id === id);
-    const d = all.filter(o => o.status === 'done').length;
-    const e = all.filter(o => o.status === 'open' && remaining(o) <= 0).length;
-    return { icon: t.icon, label: t.label, total: all.length, done: d, expired: e, pct: all.length ? Math.round(d / all.length * 100) : 0 };
-  }).sort((a, b) => b.total - a.total);
+  const cds = dashCds();
+  $('log-chip-cd').textContent = cds.length > 1 ? 'Regional · ' + cds.length + ' CDs' : cds[0];
+  /* Quem olha o painel precisa saber de onde vem o número antes de
+     cobrar alguém por ele. */
+  $('log-procedencia').innerHTML =
+    `<b>De onde vem este painel.</b> ${total} ponto${total !== 1 ? 's' : ''} registrado${total !== 1 ? 's' : ''} `
+    + `por colaboradores via QR Code em ${cds.length > 1 ? cds.join(', ') : cds[0]}, com matrícula validada na lista de colaboradores ativos.`
+    + `<span class="sep">·</span>Prazo de cada tema definido em <b>Configurações</b>.`
+    + `<span class="sep">·</span>Dados ${DB.online ? 'no Supabase, atualizados a cada carregamento' : 'neste navegador (modo offline)'}.`
+    + `<span class="sep">·</span>Atualizado em <b>${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</b>.`;
+
+  const stats = agruparPorTema(l, true);
 
   if (!stats.length) {
     ['log-bar', 'log-donuts', 'log-rank', 'log-sup', 'log-crit'].forEach(i =>
-      $(i).innerHTML = noData('Sem dados ainda. Os gráficos aparecem conforme os pontos são registrados.'));
+      $(i).innerHTML = noData('Nenhum ponto registrado neste CD. Os gráficos aparecem assim que o primeiro QR Code for lido na operação.'));
     return;
   }
   const max = Math.max(...stats.map(s => s.total));
   $('log-bar').innerHTML = barChart(
     stats.map(s => ({ valor: s.total, rotulo: esc(s.label) })),
-    { vazio: 'Nenhum ponto registrado neste período.' });
+    { vazio: 'Nenhum ponto registrado neste período. Troque o CD ou aguarde os primeiros registros.' });
   $('log-donuts').innerHTML = stats.map(s => donut(s.pct, `${temaIco(s.icon, 14)} ${esc(s.label)}`, `${s.done}/${s.total} tratados`,
     s.expired ? `<span class="badge badge-red" style="margin-top:3px">${s.expired} vencido${s.expired > 1 ? 's' : ''}</span>` : '')).join('');
   $('log-rank').innerHTML = stats.map((s, i) => rankRow(i + 1, `${temaIco(s.icon, 14)} ${esc(s.label)}`,
@@ -1906,7 +1955,7 @@ function renderLogDash() {
   $('log-sup').innerHTML = sups.length ? sups.map((s, i) => rankRow(i + 1, `${ico('usuario',13)} ${esc(s.name)}`,
     s.expired ? `<span class="badge badge-red">${s.expired} vencido${s.expired > 1 ? 's' : ''}</span>`
       : s.pct >= 80 ? '<span class="badge badge-green">Em dia</span>' : '<span class="badge badge-orange">Atenção</span>',
-    s.pct, s.done + '/' + s.total)).join('') : noData('Nenhum ponto atribuído aos supervisores ainda.');
+    s.pct, s.done + '/' + s.total)).join('') : noData('Nenhum ponto atribuído ainda. Cada ponto nasce com o responsável do tema cadastrado em Configurações.');
 
   $('log-crit').innerHTML = SLA_OPCOES.map(hh => {
     const c = slaInfo(hh), all = l.filter(o => (o.sla_hours || 72) === hh);
@@ -2061,21 +2110,74 @@ function renderVoteDash() {
   S._voteElection = el;
   renderVoteTable();
 }
+/* Modo vidro: preferencia visual de quem olha, nao do sistema.
+   Fica no proprio navegador para nao virar configuracao compartilhada. */
+const VIDRO_CHAVE = 'voz_modo_vidro';
+function aplicarVidro(on) {
+  document.documentElement.setAttribute('data-vidro', on ? 'on' : 'off');
+  try { localStorage.setItem(VIDRO_CHAVE, on ? '1' : '0'); } catch (e) {}
+}
+function alternarVidro() {
+  aplicarVidro(document.documentElement.getAttribute('data-vidro') !== 'on');
+}
+(function () {
+  let on = false;
+  try { on = localStorage.getItem(VIDRO_CHAVE) === '1'; } catch (e) {}
+  if (document.documentElement) aplicarVidro(on);
+})();
+
+/* A barra de atalhos é sticky; rolar direto para a âncora esconde
+   o título atrás dela. Descontar a altura resolve. */
+function irSecao(el, id) {
+  const alvo = $(id), barra = $('log-saltos');
+  if (!alvo) return false;
+  const alto = barra ? barra.getBoundingClientRect().height + 10 : 0;
+  window.scrollTo({ top: alvo.getBoundingClientRect().top + window.pageYOffset - alto, behavior: 'smooth' });
+  if (barra) barra.querySelectorAll('.atalhos a').forEach(a => a.classList.toggle('on', a === el));
+  if (id === 'log-metodo') alvo.open = true;
+  return false;
+}
+
+const LINHAS_PAGINA = 25;
+
+function maisLinhas(id) {
+  S['_mais_' + id] = (S['_mais_' + id] || 0) + 60;
+  (id === 'vote' ? renderVoteTable : renderPartTable)();
+}
+
 function renderVoteTable() {
   const el = S._voteElection; if (!el) return;
   const q = ($('vote-search').value || '').toLowerCase().trim();
   const st = $('vote-status-filter').value;
   const votes = participationOf(el.id);
   const emps = M.employees.filter(e => e.cd === el.cd && e.active !== false);
-  let rows = emps.map(e => {
+  const todas = emps.map(e => {
     const v = votes.find(x => x.voter_matricula === e.matricula && x.status === 'valid');
     const cancelled = votes.find(x => x.voter_matricula === e.matricula && x.status === 'cancelled');
     return { emp: e, vote: v, cancelled: !!cancelled };
   });
+  // contagem no topo: é o que a supervisão olha antes da lista
+  const nVotou = todas.filter(r => r.vote).length;
+  const cont = $('vote-contagem');
+  if (cont) cont.innerHTML = `
+    <button class="chip-cont ${st === 'todos' ? 'on' : ''}" onclick="filtroVoto('todos')">Todos <b>${todas.length}</b></button>
+    <button class="chip-cont verde ${st === 'votou' ? 'on' : ''}" onclick="filtroVoto('votou')">Já votaram <b>${nVotou}</b></button>
+    <button class="chip-cont cinza ${st === 'falta' ? 'on' : ''}" onclick="filtroVoto('falta')">Faltam <b>${todas.length - nVotou}</b></button>`;
+
+  let rows = todas;
   if (q) rows = rows.filter(r => r.emp.matricula.toLowerCase().includes(q) || r.emp.name.toLowerCase().includes(q));
   if (st === 'votou') rows = rows.filter(r => r.vote);
   if (st === 'falta') rows = rows.filter(r => !r.vote);
   rows.sort((a, b) => (b.vote ? toMs(b.vote.created_at) : 0) - (a.vote ? toMs(a.vote.created_at) : 0));
+
+  const total = rows.length;
+  const limite = LINHAS_PAGINA + (S._mais_vote || 0);
+  const cortou = total > limite;
+  rows = rows.slice(0, limite);
+  const rodape = $('vote-rodape');
+  if (rodape) rodape.innerHTML = cortou
+    ? `Mostrando ${rows.length} de ${total}. <button class="link-btn" onclick="maisLinhas('vote')">Mostrar mais 60</button>`
+    : (total ? `${total} ${total === 1 ? 'colaborador' : 'colaboradores'}.` : '');
 
   $('vote-tbody').innerHTML = rows.length ? rows.map(r => `
     <tr>
@@ -2088,8 +2190,19 @@ function renderVoteTable() {
       <td>${r.vote && isAdmin() && el.status === 'open' && !r.cancelled
         ? `<button class="btn-ghost" onclick="openCancelVote('${r.vote.id}')">↩ Cancelar</button>` : ''}</td>
     </tr>`).join('')
-    : `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text3)">Nenhum colaborador encontrado.</td></tr>`;
+    : `<tr><td colspan="6" class="td-vazio">${
+        ($('vote-search').value || '').trim()
+          ? 'Nenhum colaborador com esse nome ou matrícula neste CD.'
+          : $('vote-status-filter').value === 'falta'
+            ? 'Todos os aptos já votaram.'
+            : 'Ninguém votou ainda nesta eleição.'}</td></tr>`;
 }
+function filtroVoto(v) {
+  $('vote-status-filter').value = v;
+  S._mais_vote = 0;
+  renderVoteTable();
+}
+
 function openCancelVote(voteId) {
   const all = participationOf(S._voteElection ? S._voteElection.id : null);
   const v = all.find(x => x.id === voteId) || byId(M.votes, voteId); if (!v) return;
@@ -3491,13 +3604,7 @@ function pdfLogistica() {
   const exp = l.filter(o => o.status === 'open' && remaining(o) <= 0).length;
   const onTime = l.filter(o => o.status === 'done' && toMs(o.resolved_at) <= prazoDe(o)).length;
 
-  const ids = uniq(l.map(o => o.theme_id));
-  const stats = ids.map(id => {
-    const t = byId(M.log_themes, id) || { label: '—' };
-    const all = l.filter(o => o.theme_id === id);
-    const d = all.filter(o => o.status === 'done').length;
-    return { label: t.label, total: all.length, done: d, pct: all.length ? Math.round(d / all.length * 100) : 0 };
-  }).sort((a, b) => b.total - a.total);
+  const stats = agruparPorTema(l, false);
 
   const sups = M.profiles.filter(u => ['supervisor','coordenador'].includes(u.role)).map(u => {
     const all = l.filter(o => o.supervisor_id === u.id);
